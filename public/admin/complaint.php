@@ -9,6 +9,11 @@ if (!$c) {
 }
 $isAdminView = auth_has_role(ROLE_ADMIN);
 if (!complaint_intelligence_can_review($c, auth_role(), auth_id())) abort(404, 'Complaint not found.');
+$isStaffView = auth_has_role(ROLE_STAFF);
+$isUserView = false;
+$feedback = complaint_feedback($id);
+$resolutionCanRespond = $resolutionCanReopen = false;
+$pageScripts = ['js/pages/admin-complaint.js', 'js/pages/resolution-actions.js'];
 
 $attachments  = complaint_attachments($id);
 $history      = complaint_history($id, $isAdminView);   // internal history remains admin-only
@@ -22,10 +27,13 @@ $recommendation = complaint_intelligence_get($id);
 ob_start();
 require ICARS_ROOT . '/components/complaint_manage.php';
 $sidePanel = ob_get_clean();
+if ($isStaffView) {
+    ob_start(); require ICARS_ROOT . '/components/resolution_actions.php';
+    $sidePanel .= ob_get_clean();
+}
 
 $pageTitle   = 'Manage ' . $c['complaint_no'];
 $layout      = 'app';
-$pageScripts = ['js/pages/admin-complaint.js'];
 require ICARS_ROOT . '/components/header.php';
 ?>
 <nav aria-label="breadcrumb"><ol class="breadcrumb small">

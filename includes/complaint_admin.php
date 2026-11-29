@@ -120,6 +120,65 @@ function complaint_change_status(int $id, string $to, string $note, int $actorId
     });
 }
 
+/** Staff progress/resolution update. Staff may only change complaints assigned to themselves. */
+function complaint_staff_update(int $id, string $action, string $note, int $actorId): void
+{
+    if (!in_array($action, ['progress', 'resolve'], true)) throw new ValidationException(['action' => 'Choose a valid update.']);
+    $note = clean_text($note, true);
+    if (mb_strlen($note) < 5 || mb_strlen($note) > 5000) throw new ValidationException(['note' => 'Enter between 5 and 5000 characters.']);
+    db_transaction(function () use ($id, $action, $note, $actorId): void {
+        $c = db_one('SELECT c.*, s.name AS status FROM complaints c JOIN complaint_statuses s ON s.id=c.status_id WHERE c.id=? FOR UPDATE', [$id]);
+        if (!$c || (int)$c['assigned_to'] !== $actorId) throw new ValidationException(['form' => 'Complaint not found.'], 'Complaint not found.', 404);
+        if ($action === 'progress') {
+            if (!in_array($c['status'], [STATUS_ASSIGNED, STATUS_IN_PROGRESS, STATUS_REOPENED], true)) throw new ValidationException(['form' => 'Progress updates are not available in this status.']);
+            if ($c['status'] !== STATUS_IN_PROGRESS) {
+                $to = complaint_status_id(STATUS_IN_PROGRESS);
+                db_exec('UPDATE complaints SET status_id=? WHERE id=?', [$to, $id]);
+                complaint_history_add($id, HIST_STATUS, (int)$c['status_id'], $to, $actorId, 'public', 'Work started');
+            }
+            complaint_history_add($id, HIST_PROGRESS, (int)$c['status_id'], (int)$c['status_id'], $actorId, 'public', $note);
+        } else {
+            if ($c['status'] !== STATUS_IN_PROGRESS) throw new ValidationException(['form' => 'Only an in progress complaint can be resolved.']);
+            $to = complaint_status_id(STATUS_RESOLVED);
+            db_exec('UPDATE complaints SET status_id=?, resolved_at=NOW(), resolution_details=? WHERE id=?', [$to, $note, $id]);
+            complaint_history_add($id, HIST_RESOLUTION, (int)$c['status_id'], $to, $actorId, 'public', $note);
+            audit_log('complaint_resolved', 'complaint', $id, ['status' => $c['status']], ['status' => STATUS_RESOLVED, 'resolution' => $note], $actorId);
+        }
+    });
+}
+
+/** Owner confirms a resolution, reopens it, or records/upserts rating and feedback. */
+function complaint_owner_resolution_action(int $id, string $action, int $userId, int $rating = 0, string $feedback = ''): void
+{
+    db_transaction(function () use ($id, $action, $userId, $rating, $feedback): void {
+        $c = db_one('SELECT c.*, s.name AS status FROM complaints c JOIN complaint_statuses s ON s.id=c.status_id WHERE c.id=? AND c.user_id=? FOR UPDATE', [$id, $userId]);
+        if (!$c) throw new ValidationException(['form' => 'Complaint not found.'], 'Complaint not found.', 404);
+        if ($action === 'confirm') {
+            if ($c['status'] !== STATUS_RESOLVED) throw new ValidationException(['form' => 'Only a resolved complaint can be confirmed.']);
+            db_exec('UPDATE complaints SET resolution_confirmed_at=NOW() WHERE id=?', [$id]);
+            db_exec('INSERT INTO complaint_history (complaint_id,event_type,from_status_id,to_status_id,changed_by,visibility,note) VALUES (?,?,?,?,?,\'public\',?)', [$id,HIST_FEEDBACK,(int)$c['status_id'],(int)$c['status_id'],$userId,'Resolution confirmed by complainant']);
+        } elseif ($action === 'reopen') {
+            if (!in_array($c['status'], [STATUS_RESOLVED, STATUS_CLOSED], true)) throw new ValidationException(['form' => 'Only a resolved or closed complaint can be reopened.']);
+            $to=complaint_status_id(STATUS_REOPENED);
+            db_exec('UPDATE complaints SET status_id=?, resolved_at=NULL, resolution_confirmed_at=NULL, closed_at=NULL WHERE id=?',[$to,$id]);
+            complaint_history_add($id,HIST_STATUS,(int)$c['status_id'],$to,$userId,'public','Complainant reports that the issue is unresolved');
+        } elseif ($action === 'feedback') {
+            if ($c['status'] !== STATUS_RESOLVED) throw new ValidationException(['form' => 'Feedback is available after resolution.']);
+            if ($rating < 1 || $rating > 5) throw new ValidationException(['rating' => 'Choose a rating from 1 to 5.']);
+            $feedback = clean_text($feedback, true);
+            if (mb_strlen($feedback) > 2000) throw new ValidationException(['feedback' => 'Feedback must be 2000 characters or fewer.']);
+            db_exec('INSERT INTO complaint_feedback (complaint_id,user_id,rating,feedback) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE rating=VALUES(rating),feedback=VALUES(feedback)',[$id,$userId,$rating,$feedback ?: null]);
+            complaint_history_add($id,HIST_FEEDBACK,(int)$c['status_id'],(int)$c['status_id'],$userId,'public','Complainant submitted resolution feedback');
+        } else throw new ValidationException(['action' => 'Choose confirm, reopen, or feedback.']);
+        audit_log('complaint_'.$action,'complaint',$id,null,['action'=>$action,'rating'=>$action==='feedback'?$rating:null],$userId);
+    });
+}
+
+function complaint_feedback(int $id): ?array
+{
+    return db_one('SELECT rating,feedback,created_at FROM complaint_feedback WHERE complaint_id=?',[$id]);
+}
+
 /* ---------- Assignment ---------- */
 function complaint_assign(int $id, int $staffId, string $note, int $actorId): void
 {
@@ -292,6 +351,55 @@ function complaint_admin_counts(): array
     $unassigned = (int)db_value("SELECT COUNT(*) FROM complaints c JOIN complaint_statuses s ON s.id = c.status_id
                                   WHERE c.assigned_to IS NULL AND s.name NOT IN ('Resolved','Closed')");
     return ['by_status' => array_map('intval', $byStatus), 'total' => array_sum(array_map('intval', $byStatus)), 'unassigned' => $unassigned];
+}
+
+/** Admin analytics for a whitelisted submitted-date period. Resolution rate is based on the
+ * current resolved/closed state of complaints created in that period; department load is open work now. */
+function complaint_admin_analytics(string $period = '90'): array
+{
+    $days = match ($period) { '30' => 30, '90' => 90, '365' => 365, 'all' => null, default => 90 };
+    $where = $days === null ? '' : ' WHERE c.created_at >= DATE_SUB(CURDATE(), INTERVAL ' . $days . ' DAY)';
+    $params = [];
+
+    $summary = db_one("SELECT COUNT(*) AS volume,
+        SUM(CASE WHEN s.name IN ('Resolved','Closed') THEN 1 ELSE 0 END) AS resolved,
+        AVG(CASE WHEN c.resolved_at IS NOT NULL THEN TIMESTAMPDIFF(SECOND,c.created_at,c.resolved_at) END) AS avg_seconds
+        FROM complaints c JOIN complaint_statuses s ON s.id=c.status_id" . $where, $params) ?: [];
+
+    $categories = db_all("SELECT COALESCE(cat.name,'Unclassified') AS label,COUNT(*) AS value
+        FROM complaints c LEFT JOIN complaint_categories cat ON cat.id=c.category_id" . $where . " GROUP BY label ORDER BY value DESC,label LIMIT 10", $params);
+    $priorities = db_all("SELECT COALESCE(lp.name,'Not set') AS label,COUNT(*) AS value
+        FROM complaints c LEFT JOIN complaint_levels lp ON lp.id=c.priority_id" . $where . " GROUP BY label ORDER BY COALESCE(MAX(lp.sort_order),0),label", $params);
+    $departments = db_all("SELECT COALESCE(d.name,'Unassigned') AS label,COUNT(*) AS value
+        FROM complaints c JOIN complaint_statuses s ON s.id=c.status_id LEFT JOIN departments d ON d.id=c.department_id
+        WHERE s.name NOT IN ('Resolved','Closed') GROUP BY label ORDER BY value DESC,label LIMIT 10");
+
+    $trendFrom = $days === null ? ' WHERE c.created_at >= DATE_SUB(CURDATE(), INTERVAL 24 MONTH)' : $where;
+    $bucket = ($days !== null && $days <= 30)
+        ? "DATE_FORMAT(c.created_at,'%Y-%m-%d')"
+        : (($days !== null && $days <= 90) ? "DATE_FORMAT(DATE_SUB(DATE(c.created_at), INTERVAL WEEKDAY(c.created_at) DAY),'%Y-%m-%d')" : "DATE_FORMAT(c.created_at,'%Y-%m-01')");
+    $trend = db_all("SELECT $bucket AS bucket,COUNT(*) AS value FROM complaints c $trendFrom GROUP BY bucket ORDER BY bucket");
+    $recurring = db_all("SELECT COALESCE(cat.name,'Unclassified') AS category,$bucket AS bucket,COUNT(*) AS value
+        FROM complaints c LEFT JOIN complaint_categories cat ON cat.id=c.category_id $trendFrom
+        GROUP BY category,bucket ORDER BY bucket,category");
+
+    $volume = (int)($summary['volume'] ?? 0);
+    $resolved = (int)($summary['resolved'] ?? 0);
+    return [
+        'period' => $period,
+        'summary' => [
+            'volume' => $volume,
+            'resolved' => $resolved,
+            'resolution_rate' => $volume > 0 ? round($resolved * 100 / $volume, 1) : 0,
+            'average_resolution_hours' => $summary['avg_seconds'] !== null ? round((float)$summary['avg_seconds'] / 3600, 1) : null,
+        ],
+        'categories' => array_map(static fn($r) => ['label'=>(string)$r['label'],'value'=>(int)$r['value']], $categories),
+        'priorities' => array_map(static fn($r) => ['label'=>(string)$r['label'],'value'=>(int)$r['value']], $priorities),
+        'departments' => array_map(static fn($r) => ['label'=>(string)$r['label'],'value'=>(int)$r['value']], $departments),
+        'volume_trend' => array_map(static fn($r) => ['bucket'=>(string)$r['bucket'],'value'=>(int)$r['value']], $trend),
+        'recurring_trends' => array_map(static fn($r) => ['category'=>(string)$r['category'],'bucket'=>(string)$r['bucket'],'value'=>(int)$r['value']], $recurring),
+        'trend_granularity' => ($days !== null && $days <= 30) ? 'day' : (($days !== null && $days <= 90) ? 'week' : 'month'),
+    ];
 }
 
 /** Request value -> ?int. '' / null => null; digits => int; anything else => -1 (fails the "valid choice" check). */
