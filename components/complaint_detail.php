@@ -2,16 +2,17 @@
 /**
  * Shared complaint detail view (owner and admin).
  * Expects: $c (complaint_find row), $attachments, $history, $isAdminView (bool)
- * Optional: $sidePanel (HTML string rendered between "Details" and "History", used by the admin page)
+ * Optional: $sidePanel (HTML string containing recommendation and management controls)
  */
 $isAdminView = $isAdminView ?? false;
+$isStaffView = $isStaffView ?? false;
 $sidePanel   = $sidePanel ?? '';
 
 $stages   = [STATUS_SUBMITTED, STATUS_UNDER_REVIEW, STATUS_ASSIGNED, STATUS_IN_PROGRESS, STATUS_RESOLVED, STATUS_CLOSED];
 $reopened = $c['status'] === STATUS_REOPENED;
 $current  = array_search($reopened ? STATUS_UNDER_REVIEW : $c['status'], $stages, true);
 ?>
-<div class="row g-4">
+<div<?= $isStaffView ? ' id="staff-complaint-detail"' : '' ?> class="row g-4<?= $isStaffView ? ' complaint-detail-layout--staff' : '' ?>">
     <div class="col-lg-8">
         <div class="card mb-4"><div class="card-body p-4">
             <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
@@ -31,6 +32,7 @@ $current  = array_search($reopened ? STATUS_UNDER_REVIEW : $c['status'], $stages
 
             <h2 class="h6 text-uppercase text-muted">Description</h2>
             <div class="complaint-body"><?= nl2br(e($c['description'])) ?></div>
+            <?php if (!empty($c['resolution_details'])): ?><hr><h2 class="h6 text-uppercase text-muted">Resolution details</h2><div class="complaint-body"><?= nl2br(e($c['resolution_details'])) ?></div><?php endif; ?>
         </div></div>
 
         <div class="card"><div class="card-body p-4">
@@ -53,6 +55,10 @@ $current  = array_search($reopened ? STATUS_UNDER_REVIEW : $c['status'], $stages
                 </ul>
             <?php endif; ?>
         </div></div>
+
+        <?php if ($sidePanel !== ''): ?>
+            <?= $sidePanel ?>
+        <?php endif; ?>
     </div>
 
     <div class="col-lg-4">
@@ -75,8 +81,6 @@ $current  = array_search($reopened ? STATUS_UNDER_REVIEW : $c['status'], $stages
             </dl>
         </div></div>
 
-        <?= $sidePanel ?>
-
         <div class="card"><div class="card-body">
             <h2 class="h6 text-uppercase text-muted mb-3">History</h2>
             <ul class="timeline list-unstyled mb-0">
@@ -89,7 +93,7 @@ $current  = array_search($reopened ? STATUS_UNDER_REVIEW : $c['status'], $stages
                             <span class="small fw-semibold"><?= e(history_title($h)) ?></span>
                             <?php if ($h['visibility'] === 'internal'): ?><span class="badge text-bg-dark">Internal</span><?php endif; ?>
                         </div>
-                        <?php if ($h['note'] && $h['event_type'] !== HIST_SUBMITTED): ?><div class="small mt-1"><?= nl2br(e($h['note'])) ?></div><?php endif; ?>
+                            <?php if ($h['note'] && $h['event_type'] !== HIST_SUBMITTED): ?><div class="small mt-1"><?= nl2br(e($h['note'])) ?></div><?php endif; ?>
                         <?php if ($isAdminView && $new): ?>
                             <ul class="small text-muted mb-0 ps-3">
                                 <?php foreach ($new as $k => $v):

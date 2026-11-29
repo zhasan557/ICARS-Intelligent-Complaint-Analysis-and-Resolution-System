@@ -1,0 +1,11 @@
+Options -Indexes
+DirectoryIndex index.php
+
+ErrorDocument 403 /icars/public/errors/403.php
+ErrorDocument 404 /icars/public/errors/404.php
+ErrorDocument 500 /icars/public/errors/500.php
+
+# Hide PHP version leakage where allowed
+<IfModule mod_headers.c>
+    Header always unset X-Powered-By
+</IfModule>

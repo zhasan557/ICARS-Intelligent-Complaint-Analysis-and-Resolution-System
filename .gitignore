@@ -1,0 +1,16 @@
+# Secrets / local config
+/config/config.php
+.env
+# Runtime data
+/storage/logs/*
+/storage/uploads/*
+!/storage/logs/.gitkeep
+!/storage/uploads/.gitkeep
+/storage/cache/*
+!/storage/cache/.gitkeep
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+/tests/ai/.state/

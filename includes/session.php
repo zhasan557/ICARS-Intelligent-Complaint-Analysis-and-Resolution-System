@@ -22,8 +22,8 @@ function session_boot(): void
     session_start();
 
     $now  = time();
-    $idle = (int)config('session.idle_timeout', 1800);
-    $max  = (int)config('session.max_lifetime', 28800);
+    $idle = (int)config('session.idle_timeout', 1800); // 30 minutes
+    $max  = (int)config('session.max_lifetime', 28800); // 8 hours
 
     $expired = isset($_SESSION['user']) && (
         (isset($_SESSION['_last']) && $now - $_SESSION['_last'] > $idle) ||

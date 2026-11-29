@@ -48,11 +48,11 @@ function url(string $path = ''): string
     return base_url() . '/' . ltrim($path, '/');
 }
 
-/** Asset URL with cache-busting timestamp. */
+/** Asset URL with a content-based cache-busting version. */
 function asset(string $path): string
 {
     $file = ICARS_ROOT . '/public/assets/' . ltrim($path, '/');
-    $ver  = is_file($file) ? '?v=' . filemtime($file) : '';
+    $ver  = is_file($file) ? '?v=' . substr(sha1_file($file), 0, 12) : '';
     return url('assets/' . ltrim($path, '/')) . $ver;
 }
 
@@ -178,6 +178,9 @@ function history_title(array $h): string
         HIST_SUBMITTED  => 'Complaint submitted',
         HIST_ASSIGNED   => $h['from_status'] !== $h['to_status'] ? 'Assigned' : 'Reassigned',
         HIST_CLASSIFIED => 'Classification updated',
+        HIST_PROGRESS   => 'Progress update',
+        HIST_RESOLUTION => 'Resolution details added',
+        HIST_FEEDBACK   => 'Resolution feedback',
         'recommendation_generated' => 'Rule-based recommendation generated',
         'recommendation_failed'    => 'Rule analysis failed; manual triage needed',
         'recommendation_accept'    => 'Recommendation accepted',
@@ -190,6 +193,11 @@ function history_title(array $h): string
 /** Label used when rendering old → new values in admin history. */
 function history_field_label(string $key): string
 {
-    return ['assigned_to' => 'Assigned to', 'department' => 'Department', 'category' => 'Category',
-            'priority' => 'Priority', 'severity' => 'Severity'][$key] ?? ucfirst(str_replace('_', ' ', $key));
+    return [
+        'assigned_to' => 'Assigned to', 
+        'department' => 'Department', 
+        'category' => 'Category',
+        'priority' => 'Priority', 
+        'severity' => 'Severity'
+    ][$key] ?? ucfirst(str_replace('_', ' ', $key));
 }

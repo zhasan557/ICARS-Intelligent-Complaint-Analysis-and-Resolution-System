@@ -10,7 +10,7 @@ $needsNote   = json_encode(STATUS_NEEDS_NOTE);
 <div id="manage-panel">
 
 <?php if (!$recommendation): ?>
-<div class="card mb-4 border-warning"><div class="card-body">
+<div class="card review-card review-card--recommendation review-card--warning"><div class="card-body">
     <h2 class="h6">No rule-based recommendation is saved</h2>
     <p class="small text-muted">The complaint remains available for manual review. You can retry the local analysis.</p>
     <form data-endpoint="api/admin/complaints/recommendation.php" novalidate>
@@ -22,7 +22,7 @@ $needsNote   = json_encode(STATUS_NEEDS_NOTE);
 <?php endif; ?>
 
 <?php if ($recommendation): $suggestion = $recommendation['suggestion']; $levelIds = array_column($levels, 'id', 'name'); ?>
-<div class="card mb-4 border-primary"><div class="card-body">
+<div class="card review-card review-card--recommendation"><div class="card-body">
     <h2 class="h6 text-uppercase mb-2">Rule based triage recommendation</h2>
     <p class="small text-muted">Deterministic keyword and history matching; no generative model is used. Strength: <?= e((string)round(((float)($suggestion['confidence'] ?? 0))*100)) ?>% · Status: <?= e($recommendation['status']) ?></p>
     <dl class="row small mb-2">
@@ -52,7 +52,7 @@ $needsNote   = json_encode(STATUS_NEEDS_NOTE);
 <?php if ($isAdminView): ?>
 
 <!-- Status -->
-<div class="card mb-4"><div class="card-body">
+<div class="card review-card review-card--status"><div class="card-body">
     <h2 class="h6 text-uppercase text-muted mb-3">Update status</h2>
     <?php if (!$next): ?>
         <p class="small text-muted mb-0">No manual status changes are available from "<?= e($c['status']) ?>".<?= $canAssign ? ' Use the assignment form.' : '' ?></p>
@@ -80,7 +80,7 @@ $needsNote   = json_encode(STATUS_NEEDS_NOTE);
 </div></div>
 
 <!-- Assignment -->
-<div class="card mb-4"><div class="card-body">
+<div class="card review-card review-card--assignment"><div class="card-body">
     <h2 class="h6 text-uppercase text-muted mb-3"><?= $c['assigned_to'] ? 'Reassign' : 'Assign' ?> to staff</h2>
     <?php if (!$canAssign): ?>
         <p class="small text-muted mb-0">A complaint that is "<?= e($c['status']) ?>" cannot be assigned. Reopen it first.</p>
@@ -122,7 +122,7 @@ $needsNote   = json_encode(STATUS_NEEDS_NOTE);
 </div></div>
 
 <!-- Classification corrections -->
-<div class="card mb-4"><div class="card-body">
+<div class="card review-card review-card--classification"><div class="card-body">
     <h2 class="h6 text-uppercase text-muted mb-1">Classification</h2>
     <p class="small text-muted">Correct category, priority, severity or department. Changes are logged as internal history.</p>
     <form data-endpoint="api/admin/complaints/classify.php" novalidate>
