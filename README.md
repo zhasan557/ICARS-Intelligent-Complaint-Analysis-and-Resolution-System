@@ -11,15 +11,6 @@ SE331 Capstone, Fall 2026, Daffodil International University.
 4. `config/config.php` is preconfigured for XAMPP defaults (root, empty password). Edit if yours differ.
 5. Open http://localhost/icars/
 
-## Demo accounts (development only - delete before real deployment)
-| Role  | Email               | Password       | Notes                    |
-|-------|---------------------|----------------|--------------------------|
-| admin | admin@icars.test    | Admin@12345    |                          |
-| staff | staff@icars.test    | Staff@12345    | IT Support               |
-| staff | staff2@icars.test   | Staff2@12345   | Facilities & Maintenance |
-| user  | user@icars.test     | User@12345     |                          |
-| user  | inactive@icars.test | Inactive@123   | disabled: login must fail|
-
 ## Milestone 3 notes
 - Uploads are stored in `storage/uploads/` (outside the web root, denied by `.htaccess`) and served only through `api/complaints/attachment.php` after an ownership check.
 - Limits (5 MB per file, 3 files, jpg/jpeg/png/pdf/docx) are in `config/config.php` -> `upload`. PHP's own limits must be at least as high: XAMPP's default `upload_max_filesize=40M` / `post_max_size=40M` is fine.
