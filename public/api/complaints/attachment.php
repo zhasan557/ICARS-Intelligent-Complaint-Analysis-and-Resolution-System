@@ -6,7 +6,7 @@ api_guard(['GET'], []);                    // any logged-in user; ownership chec
 
 $id  = (int)get_string('id');
 $row = $id > 0 ? db_one(
-    'SELECT a.original_name, a.stored_path, a.mime_type, a.file_size, c.user_id
+    'SELECT a.original_name, a.stored_path, a.mime_type, a.file_size, c.user_id, c.assigned_to
        FROM complaint_attachments a JOIN complaints c ON c.id = a.complaint_id WHERE a.id = ?', [$id]) : null;
 
 // 404 (not 403) for both "missing" and "not yours": do not reveal which ids exist.
